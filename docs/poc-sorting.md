@@ -6,7 +6,9 @@ insertion sort and merge sort with a machine-checked
 editable path dep at `../pyantt-stable`; everything below was
 verified with `uv run pyantt check examples/advanced/sorting.py`).
 
-**Verdict: `33 declarations admitted, 3 rejected`.**
+**Verdict: `40 declarations admitted, 3 rejected`** — `sorted` now
+states adjacent pairs (`xs[i] ≤ xs[i+1]`); the pairwise form was the
+workaround for gap item 7 below, which has since landed upstream.
 
 | decl | verdict |
 |---|---|
@@ -49,12 +51,14 @@ whose guard mentions only the element and captured constants.
 
 ### `sorted` spec — contract indexing
 
-The natural spec `all(xs[i] <= xs[i+1] for i in pa.range(len(xs)-1))`
-is **rejected**: under a quantifier binder only a *bare bound-var*
-subscript reads the `get_or` payload; `xs[i+1]` lowers to `get_elem?`
-(an `Option`), so "cannot compare int with option". The working form
-is the pairwise spec used in the file —
-`∀ i. ∀ j ∈ [i, len). xs[i] ≤ xs[j]` — equivalent by transitivity.
+The spec is the natural adjacent-pairs form
+`all(xs[i] <= xs[i+1] for i in pa.range(len(xs)-1))` — under a
+quantifier binder a bound-index subscript with a literal offset reads
+the `get_or` payload (`xs[i ± k]` / `xs[k + i]`; anything else
+mentioning the bound name is rejected). The earlier pairwise form
+`∀ i. ∀ j ∈ [i, len). xs[i] ≤ xs[j]` was the workaround while only a
+bare bound var read the payload — equivalent by transitivity, and
+still accepted.
 
 ### `for`-analysis limits
 
@@ -133,10 +137,9 @@ Ordered by how much each unlocks:
 5. **`take`/`drop`/`splitAt` or body indexing** — unlocks merge
    sort's halving split; combined with (4) a counting deal works.
 6. **Two-list traversal or `zip`** — unlocks `merge` itself.
-7. **Adjacent-pair `sorted` formulation** — let `xs[i+k]` under a
-   bound `i` (small literal offsets) read `get_or`, or accept
-   `Option` comparisons via a default. Cosmetic once (1)/(2) land,
-   since the pairwise spec already states the property.
+7. ~~**Adjacent-pair `sorted` formulation**~~ — **landed**: `xs[i ± k]`
+   / `xs[k + i]` under a bound `i` read `get_or` (the spec above uses
+   it); complex offsets are a loud frontend error.
 8. **Frontend hardening** — reject (or correctly `ite`-merge) the
    last-statement-`if`-without-else shape instead of silently
    dropping the returned term.
@@ -145,7 +148,7 @@ Ordered by how much each unlocks:
 
 ```sh
 uv run pyantt check examples/advanced/sorting.py
-# src/sorting.antt: 33 declaration(s) admitted, 3 rejected
+# src/sorting.antt: 40 declaration(s) admitted, 3 rejected
 #   insert_spec            — sortedness preservation (open)
 #   partition_sort_rec_spec — sortedness join (open)
 #   partition_sort_spec     — DependsOnUnadmitted (downstream)

@@ -2,11 +2,11 @@
 
 Findings are documented in `docs/poc-sorting.md`; the summary:
 
-- `sorted` (the sortedness spec below) verifies — but only in its
-  pairwise form `∀ i. ∀ j ∈ [i, len). xs[i] ≤ xs[j]`. The natural
-  adjacent-pairs form `xs[i] <= xs[i+1]` is rejected: under an `all`
-  binder only a bare bound-var subscript reads the `get_or` payload;
-  `xs[i+1]` lowers to `get_elem?` (an `Option`), which can't compare.
+- `sorted` (the sortedness spec below) verifies in its natural
+  adjacent-pairs form `xs[i] <= xs[i+1]`: under an `all` binder a
+  bound-index subscript with a literal offset reads the `get_or`
+  payload, so `xs[i+1]` compares as `int`. The pairwise form
+  `∀ i. ∀ j ∈ [i, len). xs[i] ≤ xs[j]` also still states.
 - `insert` is expressible (two `if`-guarded `append` accumulators in
   one `for`, concatenated around `[x]`); its honest spec is open at
   `insert_spec` — the ∀-sortedness goal over shadow-built lists needs
@@ -32,15 +32,14 @@ v = pa.var
 
 @pa.spec
 def sorted(xs: list[int]):
-    """Sortedness: `∀ i. ∀ j ∈ [i, len xs). xs[i] ≤ xs[j]`.
+    """Sortedness, adjacent pairs: `∀ i ∈ [0, len − 1). xs[i] ≤ xs[i+1]`.
 
-    Pairwise (non-adjacent) form — equivalent to adjacent-pairs by
-    transitivity of `≤`, and the only form the subset can state:
-    `xs[i + 1]` under a bound `i` is `get_elem?`-`Option`-sorted, not
-    the `get_or` element payload (only the bare bound var is)."""
+    The natural form — `xs[i + 1]` under a bound `i` reads the `get_or`
+    element payload (a dead value out of range), not `get_elem?`'s
+    `Option`. Equivalent to the pairwise `∀ i. ∀ j ∈ [i, len).` form by
+    transitivity of `≤` (that form still states too)."""
     return all(
-        all(v.xs[i] <= v.xs[j] for j in pa.range(i, pa.len(v.xs)))
-        for i in pa.range(pa.len(v.xs))
+        v.xs[i] <= v.xs[i + 1] for i in pa.range(pa.len(v.xs) - 1)
     )
 
 
@@ -54,9 +53,8 @@ def sorted(xs: list[int]):
     ensures=sorted(v.result) and pa.len(v.result) == pa.len(v.xs),
 )
 def sort_trivial(xs: list[int]) -> list[int]:
-    """Every list of length ≤ 1 is sorted: the nested-∀ goal is vacuous
-    (`i < len ≤ 1` forces `i = j = 0`), so the quantifier machinery
-    closes it alone. Verified."""
+    """Every list of length ≤ 1 is sorted: the ∀-domain `i < len − 1`
+    is empty, so the quantifier machinery closes it alone. Verified."""
     return xs
 
 

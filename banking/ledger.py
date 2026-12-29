@@ -7,12 +7,12 @@ requires are discharged cross-module at each call site, and the same
 `banking/specs/` lemma decls (lemma entries are per-module, so the
 `@pa.lemma`s are re-declared here pointing at the same proofs).
 
-The headline inexpressibility: `for x in xs` accumulators are
-restricted to `int`/list sorts, so *summing a `list[Fraction]` is not
-writable at all* — `net_flow` below is a comment, and the plan's
-"statement sum equals final balance" property is unstatable even where
-a sum could be computed (the generated shadow `E` is unnameable from
-contract position). See `docs/poc-banking.md`.
+`for x in xs` accumulators are now sort-generic — `net_flow` sums a
+`list[Fraction]` below. The headline inexpressibility that remains is
+the *spec* side: the plan's "statement sum equals final balance"
+property is unstatable because the loop's total is a generated shadow
+`E` with no nameable `Σ` from contract position (no `sum`/`∏` prim
+either). See `docs/poc-banking.md`.
 """
 
 from fractions import Fraction
@@ -54,9 +54,9 @@ def count(txns: list[Fraction]) -> int:
     ensures=pa.len(v.result) == pa.len(v.txns),
     tactics=pa.tactics(
         "omega (linear, lengths, ap length en1, "
-        "scale_loop_1_e1_length txns factor (λ x. refl))",
+        "scale_t_length txns factor (λ x. refl))",
         "grind (linear, lengths, elements, ap length en1, "
-        "scale_loop_1_e1_length txns factor (λ x. refl))",
+        "scale_t_length txns factor (λ x. refl))",
     ),
 )
 def scale(txns: list[Fraction], factor: Fraction) -> list[Fraction]:
@@ -84,13 +84,27 @@ def deposits_only(txns: list[Fraction]) -> list[Fraction]:
     return [t for t in txns if t >= 0]
 
 
+@pa.contract(ensures=True)
+def net_flow(txns: list[Fraction]) -> Fraction:
+    """Sum a transaction list — `Fraction` accumulator over `for`.
+
+    Verifies trivially (`ensures=True`); what stays unstatable is the
+    interesting property — `result ≡ acc.balance + Σ txns` — because
+    the shadow `E` (the fold's own spec) can't be named from contract
+    position and there is no `Σ` prim.
+    """
+    total = Fraction(0)
+    for t in txns:
+        total += t
+    return total
+
+
 @pa.contract(
     requires=(
         solvent(v.src),
         solvent(v.dst),
         v.amount >= 0,
         v.fee >= 0,
-        v.amount + v.fee >= 0,
         v.amount + v.fee <= v.src.balance,
         not v.src.frozen,
         same_currency(v.src, v.dst),
@@ -107,11 +121,11 @@ def pay(
 ) -> tuple[Account, Account]:
     """Ledger-level payment: withdraw `amount + fee`, deposit `amount`.
 
-    The `v.amount + v.fee >= 0` requires is *load-bearing boilerplate*:
-    `withdraw`'s `amount' ≥ 0` subgoal is instantiated at
-    `amount + fee` and the `rq` cascade can't do `rle` arithmetic
-    (`𝟘 ≤ a` ∧ `𝟘 ≤ f` ⊢ `𝟘 ≤ a+f` needs `radd_mono`), so the caller
-    must carry exactly the clause shape the callee will ask for.
+    `withdraw`'s `amount' ≥ 0` requires, instantiated at `amount + fee`,
+    is discharged by the callee-requires cascade itself: `rq` subgoals
+    carry the module's lemma entries, so `add_nonneg` closes
+    `𝟘 ≤ a` ∧ `𝟘 ≤ f` ⊢ `𝟘 ≤ a+f` — no `v.amount + v.fee >= 0`
+    boilerplate clause needed on the caller.
 
     `solvent` on the legs comes from the module-local `rat_*` lemma
     entries — same external decls account.py registers.
@@ -134,27 +148,16 @@ def share(total: Fraction, parts: Fraction) -> Fraction:
 # INEXPRESSIBLE (kept as documentation, not code)
 # ---------------------------------------------------------------------
 #
-#   def net_flow(txns: list[Fraction]) -> Fraction:
-#       total = Fraction(0)
-#       for t in txns:
-#           total += t
-#       return total
-#
-#   rejected at the `for`: "loop variable `total` must be int, list,
-#   str or bytes — Fraction accumulators are not supported in
-#   `for x in xs`". The spine-analysis engine is int/list-only; a
-#   `while` can't rescue it because no body-level `xs[i]` exists.
-#
 #   def post_all(acc: Account, txns: list[Fraction]) -> Account:
 #       bal = acc.balance
 #       for t in txns:
 #           bal += t
 #       return Account(bal, acc.currency, acc.frozen)
 #
-#   same rejection — and even if the sum computed, the plan's "statement
-#   sum equals final balance" spec can't be stated: the loop's total is
-#   an unnamed generated shadow `E`, so `result.balance ≡ acc.balance +
-#   Σtxns` has no `Σ` to name from contract position.
+#   lowers now (the fold is sort-generic) — but the plan's "statement
+#   sum equals final balance" spec still can't be stated: the loop's
+#   total is an unnamed generated shadow `E`, so `result.balance ≡
+#   acc.balance + Σtxns` has no `Σ` to name from contract position.
 #
 #   def frozen_count(accs: list[Account]) -> int:
 #       n = 0

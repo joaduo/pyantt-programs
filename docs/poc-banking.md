@@ -7,13 +7,14 @@ cross-module contracts (E8), bounded quantifiers (E4), the
 warnings (E14). Verified with `uv run pyantt check banking/` (pyantt is
 the editable path dep at `../pyantt-stable`).
 
-**Verdict: fully green — 42 declarations admitted, 0 rejected
-(`account.antt` 16, `ledger.antt` 26), plus 3 hand-proved decls in
-`banking/specs/src/rat.antt`; `verified 18 function(s)`.** Every spec
-closes — including `withdraw`'s balance-floor invariant, `transfer`'s
-conservation of funds, and `pay`'s two-leg specs — but the rational-
-order goals needed an external `.antt` lemma library: they are *true*
-goals the generated cascade structurally cannot close (below).
+**Verdict: fully green — 49 declarations admitted, 0 rejected
+(`account.antt` 16, `ledger.antt` 30, `banking/specs/src/rat.antt` 3);
+`verified 19 function(s)`.** Every spec closes — including
+`withdraw`'s balance-floor invariant, `transfer`'s conservation of
+funds, and `pay`'s two-leg specs. The rational-order goals still lean
+on the external `.antt` lemma decls (below), but since stage-E those
+proofs are *expressible from Python* (`unfolds=` + `tactics=term=`);
+the `specs/` project remains the cleaner packaging.
 
 ## What verifies end-to-end
 
@@ -27,7 +28,8 @@ goals the generated cascade structurally cannot close (below).
 | `total_funds`, `count` | refl-level `≡` |
 | `scale` | `len` preserved under a pointwise `t * factor` map — `E_length` induction applied via `tactics=` |
 | `deposits_only` | filter body verifies; `all(t ≥ 0)` requires (E4) |
-| `pay` | cross-module call sites: withdraw `amount + fee`, deposit `amount`; both legs `solvent` via the same `rat_*` decls |
+| `net_flow` | **`Fraction` accumulator over `for t in txns`** — sort-generic folds; verifies trivially, the Σ-spec stays unstatable (below) |
+| `pay` | cross-module call sites: withdraw `amount + fee`, deposit `amount`; both legs `solvent` via the same `rat_*` decls — and the `𝟘 ≤ amount+fee` callee requires now closes inside the `rq` cascade (lemma entries), no caller boilerplate |
 | `share` | `total / parts` — total division, warning documented |
 
 ## The headline finding: `rle` goals are cascade-invisible
@@ -40,11 +42,13 @@ the default tactics can *construct* one:
   numbers"; it reads `rle` *hypotheses* not at all.
 - **`grind` can't instantiate** `add_mono`/`≤_trans` — the witness
   (`neg a`) must be invented; `search` can't split `×` goals either.
-- **`tactics=` only replaces the final `first_of` list** — and even a
-  hand-written applied term (`add_mono a b (neg a) h`) fails because
-  `rle` isn't on the generated `unfolding` line, so `≡`-congruence
-  never propagates into the `≤`-prop. The `unfolding` line itself is
-  not extendable from Python.
+- **`tactics=` only replaces the final `first_of` list** — which
+  admits tactic calls only, so a raw `subst`-chain term needs
+  `pa.tactics(term=…)` (stage-E addition). The matching `unfolds=`
+  channel (`pa.unfolds("native.Rat.computes")`) extends the spec's
+  `unfolding` line, letting `≡`-congruence propagate into the
+  `≤`-prop under `computes` — the two together make the `rat_*`
+  proofs below expressible inline, without a `specs/` project.
 
 Consequence: the `rle`-reasoning kernels were hand-proved in
 `banking/specs/src/rat.antt` and registered through
@@ -65,19 +69,18 @@ Two tricks make the consumer side zero-effort:
    textually; no unfolding needed at the use site.
 2. **`unfolding computes`** on each lemma — the proofs need `of_int`,
    `◌//◌`, `fraction`, `up`, `down`, `of_nat` *all* unfolded to
-   reconcile the two zero spellings; `computes` is nameable in
-   `.antt` but not in generated `unfolding` lines.
+   reconcile the two zero spellings. Stage-E's `unfolds=` carries this
+   into generated `unfolding` lines, so the same shape works as an
+   inline `pa.tactics(term=…)` proof.
 
-### `specs/` setup quirk (worth fixing upstream)
+### `specs/` setup quirk (resolved upstream)
 
-`examples/specs/` and `poc/specs/` in the pyantt checkout mount
-`"std": "lib"` — a directory that **doesn't exist in the checkout**, so
-both shipped examples fail to check on this machine. The working
-pattern (from `test_e2e.py`) mounts absolute paths into
-`~/.local/share/pyantt/lib`. `banking/specs/` uses a relative `lib`
-symlink (`../../../../.local/share/pyantt/lib`) — works, keeps the
-repo free of user paths, but it's an unmerged upstream assumption
-rather than a documented convention.
+`examples/specs/` and `poc/specs/` mount `"std": "lib"` relative to a
+generated project that has no `lib` dir. Stage-E's
+`_ensure_lib_mounts` auto-symlinks a missing relative mount into the
+AnTT home, and mounts unify across the project graph anyway — the
+relative `lib` symlink `banking/specs/` ships is harmless now rather
+than load-bearing.
 
 ## Features that carried the load
 
@@ -90,7 +93,7 @@ rather than a documented convention.
 - **`proof=` lemmas (E3)**: the only way `rle` goals close — the
   external channel isn't optional here, it's the whole story.
 - **`tactics=`**: `scale`'s `len`-preservation proof applies the
-  generated `scale_loop_1_e1_length` induction with a `(λ x. refl)`
+  generated `scale_t_length` fold induction with a `(λ x. refl)`
   argument — the shadow-`E` names *are* nameable from `tactics=` text.
 
 ## Semantic-delta warnings fired (E14)
@@ -103,14 +106,13 @@ rather than a documented convention.
 - Fraction `/` total — `ledger.py:122` (`share`): `x / 0` computes
   junk `𝟘`; a `parts != 0` requires would suppress it.
 
-## Load-bearing boilerplate found
+## Load-bearing boilerplate (retired)
 
-`pay`'s requires carries `v.amount + v.fee >= 0` *and* `v.amount >= 0`,
-`v.fee >= 0` — the `rq` let-subgoals at call sites always run the
-default cascade, which can't derive `𝟘 ≤ a + f` from `𝟘 ≤ a`, `𝟘 ≤ f`
-(same `add_mono`-instantiation gap). Callers must pre-state every
-`rle` clause shape a callee will ask for. This is a usability tax:
-semantically redundant, structurally mandatory.
+`pay` used to carry `v.amount + v.fee >= 0` beside `v.amount >= 0`,
+`v.fee >= 0` — the `rq` let-subgoals at call sites ran a fixed default
+cascade that couldn't derive `𝟘 ≤ a + f`. `rq` subgoals now list the
+module's lemma entries, so `add_nonneg` closes it inside the cascade
+and the redundant clause is deleted.
 
 ## Ensures must match the body syntactically
 
@@ -122,44 +124,49 @@ Commutative/associative reshuffling is *not* free.
 
 ## Inexpressible (kept as comments in `ledger.py`)
 
-- **`net_flow`/`post_all` — summing a `list[Fraction]`**: `for x in xs`
-  accumulators are `int`/list-sorted only; a `Fraction` accumulator is
-  rejected outright. No `while` rescue — no body-level `xs[i]` exists.
-  The plan's "statement sum equals final balance" is doubly dead: the
-  sum isn't computable, and even where a loop total *is* computed it's
-  an unnamed generated shadow `E`, unstatable from contract position.
+- **`post_all`'s spec — Σ over a `list[Fraction]`**: `net_flow` itself
+  now computes (sort-generic folds), and `post_all` would lower the
+  same way — but "statement sum equals final balance" still can't be
+  *stated*: the loop total is an unnamed generated shadow `E`, and no
+  `Σ`/`sum` prim exists to name from contract position.
 - **`frozen_count` — conditional `int` delta**: `if` inside a
   `for x in xs` may only guard appends, not integer increments.
 
-## Concrete gaps exposed (ordered by leverage)
+## Concrete gaps (status after stage-E)
+
+Landed:
+
+- ~~2. `unfolding` extension from Python~~ — `unfolds=`/`pa.unfolds`
+  plus `pa.tactics(term=…)` for raw proof terms; `subst`/`ap`/`∙` and
+  the `rat_*` lemma names are importable from tactic/term text.
+- ~~3. Rational accumulator sorts in `for x in xs`~~ — sort-generic
+  folds landed (stage-C); `net_flow` computes live above. What remains
+  is the *spec* side: no `Σ`/shadow-`E` name from contract position.
+- ~~4. Callee-requires normalization~~ — `rq` subgoals list lemma
+  entries; `pay`'s `a + f ≥ 0` boilerplate is deleted.
+- ~~6. `examples/specs`/`poc/specs` mount fix~~ — `_ensure_lib_mounts`
+  auto-repairs missing relative mounts; graph-wide mount unification
+  made it benign anyway.
+
+Still open (follow-up plans in pyantt `.plans/`):
 
 1. **`rle` reasoning in the cascade** — a `rat`-aware `omega`
    (`≤_prop`/`≡` on ℚ to LIA over numerator·denominator) or
    `grind`-visible `add_mono`/`≤_trans` instances would retire the
    entire external-lib workaround for linear rational goals.
-2. **`unfolding` extension from Python** — `pa.tactics` or a
-   `pa.unfolds(...)` channel that can name `computes`/decl-level
-   unfoldables would let `tactics=` term-proofs close `rle` goals
-   without a `specs/` project at all.
-3. **Rational accumulator sorts in `for x in xs`** — `E`-folds over ℚ
-   are representable (shadow decls already abstract over the delta);
-   unlocks `net_flow`, `post_all`, statement reconstruction.
-4. **Callee-requires normalization** — `rq` subgoals could retry with
-   the caller's lemma entries (they're module-scoped already) instead
-   of a fixed cascade; would delete the `a + f ≥ 0` boilerplate.
 5. **`ensures` up-to-congruence checking** — β/ι-normalize both sides
    before the `≡`-congruence test; would make
    `s.b − a − f ≡ s.b − (a+f)` free.
-6. **`examples/specs`/`poc/specs` mount fix** — ship the `lib` mount or
-   resolve `lib` relative to the bundled `pyantt` home.
+7. **Naming fold results in contracts** — a `sum`-prim or shadow-`E`
+   binding so `result ≡ acc.balance + Σtxns` is statable.
 
 ## Reproduce
 
 ```sh
 uv run pyantt check banking/
 # banking/specs/src/rat.antt: 3 decls admitted
-# src/account.antt: 16 decls, src/ledger.antt: 26 decls — all admitted
-# verified 18 function(s)
+# src/account.antt: 16 decls, src/ledger.antt: 30 decls — all admitted
+# verified 19 function(s)
 
 # manual-proof iteration (re-emit wipes src/*.antt):
 uv run pyantt emit banking/ -o /tmp/bank-out
