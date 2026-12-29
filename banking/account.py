@@ -5,10 +5,12 @@ floats. `Account` is a frozen dataclass (a nominal AnTT `record`):
 `balance` + a `currency` code (`str` — a code-point `List ℤ`, so it can
 only be *compared in contracts*, never in bodies) + a `frozen` flag.
 
-The `@pa.lemma`s below point at hand-proved decls in `banking/specs/`:
-`rle`-goal proofs need `≡`-transport (`subst`) under `computes`-level
-unfolding, neither of which the generated tactic lists can express.
-Findings are documented in `docs/poc-banking.md`.
+No manual proofs remain: stage F's rational channel (`with ℚ_algebra …
+lin`/`to_≡` terms) discharges every `rle`/`≡`-on-ℚ goal directly from
+the requires feed, so the `banking/specs/` hand-proved `rat_*` decls
+and their `@pa.lemma(proof=…)` registrations are retired. Findings —
+including the upstream bug that blocks `transfer_spec` — are documented
+in `docs/poc-banking.md`.
 """
 
 from dataclasses import dataclass
@@ -29,34 +31,6 @@ class Account:
 
 
 # ---------------------------------------------------------------------
-# Lemmas — statements live in `banking/specs/src/rat.antt` (proof=)
-# ---------------------------------------------------------------------
-#
-# The Python-side `return` is the abbrev emitted for contract use; the
-# *proof* is the external decl, which may carry the premise the contract
-# grammar can't state (no `→` connective exists). These register as
-# always-on entries in every generated proof of this module.
-
-
-@pa.lemma(proof="specs/src/rat.antt#rat_sub_nonneg")
-def sub_nonneg(a: Fraction, b: Fraction):
-    """`a ≤ b → 𝟘 ≤ b − a` — powers `solvent` after `withdraw`."""
-    return v.b - v.a >= 0
-
-
-@pa.lemma(proof="specs/src/rat.antt#rat_add_nonneg")
-def add_nonneg(a: Fraction, b: Fraction):
-    """`𝟘 ≤ a → 𝟘 ≤ b → 𝟘 ≤ a + b` — powers `solvent` after `deposit`."""
-    return v.a + v.b >= 0
-
-
-@pa.lemma(proof="specs/src/rat.antt#rat_move_cons")
-def move_cons(s: Fraction, d: Fraction, a: Fraction):
-    """`(s − a) + (d + a) ≡ s + d` — transfer conservation of funds."""
-    return v.s - v.a + (v.d + v.a) == v.s + v.d
-
-
-# ---------------------------------------------------------------------
 # Specs
 # ---------------------------------------------------------------------
 
@@ -65,9 +39,9 @@ def move_cons(s: Fraction, d: Fraction, a: Fraction):
 def solvent(a: Account):
     """The balance invariant every op preserves: never negative.
 
-    `>=` on a `Fraction` is an `rle` prop — the default cascade can't
-    read it, so `solvent` *goals* close only by exact hypothesis match
-    or through the `rat_*` lemma entries above.
+    `>=` on a `Fraction` is an `rle` prop — pre-stage-F it needed a
+    hand-proved lemma entry; now `solvent` goals route to the
+    `with ℚ_algebra … lin` channel automatically.
     """
     return v.a.balance >= 0
 
@@ -109,8 +83,8 @@ def open_account(initial: Fraction, currency: str) -> Account:
 def deposit(acc: Account, amount: Fraction) -> Account:
     """Deposit into an account (deposits stay allowed when frozen).
 
-    `solvent(result)` is `𝟘 ≤ b + a` from `𝟘 ≤ b`, `𝟘 ≤ a` — discharged
-    by the `rat_add_nonneg` lemma entry.
+    `solvent(result)` is `𝟘 ≤ b + a` from `𝟘 ≤ b`, `𝟘 ≤ a` — the
+    ℚ-channel `lin` derives it from the requires feed.
     """
     return Account(acc.balance + amount, acc.currency, acc.frozen)
 
@@ -132,8 +106,9 @@ def deposit(acc: Account, amount: Fraction) -> Account:
 def withdraw(acc: Account, amount: Fraction) -> Account:
     """Withdraw — requires sufficient funds and an unfrozen account.
 
-    `solvent(result)` is `𝟘 ≤ b − a` from `a ≤ b` — discharged by the
-    `rat_sub_nonneg` lemma entry (`rle` reasoning the cascade can't do).
+    `solvent(result)` is `𝟘 ≤ b − a` from `a ≤ b` — the ℚ-channel
+    `lin` derives it from the requires feed (pre-stage-F this needed
+    a hand-proved lemma).
     """
     return Account(acc.balance - amount, acc.currency, acc.frozen)
 
@@ -189,8 +164,14 @@ def transfer(
 ) -> tuple[Account, Account]:
     """Move `amount` from `src` to `dst` — composes withdraw+deposit.
 
-    Conservation (`r0.b + r1.b ≡ s.b + d.b`): the callee `en` facts
-    rewrite the call-result balances, then the `rat_move_cons` lemma
-    entry discharges `(s − a) + (d + a) ≡ s + d`.
+    Conservation (`r0.b + r1.b ≡ s.b + d.b`) is linear over ℚ: the
+    generated `to_≡ (lin …)` conjunct proof discharges `(s − a) +
+    (d + a) ≡ s + d` with no lemma.
+
+    BLOCKED upstream: `transfer_spec` is rejected — the callee-requires
+    `with` terms ▸-feed requires hypotheses whose atoms fall partly
+    outside the `with` list (`amount ≤ src.balance` mixes the goal atom
+    `src.balance` with unlisted `amount`); the half-reified `rle` can't
+    type inside `lin`'s `&`-conjunction. See docs/poc-banking.md.
     """
     return withdraw(src, amount), deposit(dst, amount)

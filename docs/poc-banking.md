@@ -2,174 +2,208 @@
 
 Companion to `banking/` — a two-module package exercising
 `Fraction` (`native.Rat`, E12), frozen-dataclass records (E7),
-cross-module contracts (E8), bounded quantifiers (E4), the
-`@pa.lemma(proof=…)` external-decl channel (E3), and semantic-delta
-warnings (E14). Verified with `uv run pyantt check banking/` (pyantt is
-the editable path dep at `../pyantt-stable`).
+cross-module contracts (E8), bounded quantifiers (E4), fold
+aggregates via `pa.sum` (stage G), and semantic-delta warnings
+(E14). Verified with `uv run pyantt check banking/`; pyantt is the
+editable path dep and the verdicts below were produced at pyantt
+commit `34c8026` (post-stages-A–G).
 
-**Verdict: fully green — 49 declarations admitted, 0 rejected
-(`account.antt` 16, `ledger.antt` 30, `banking/specs/src/rat.antt` 3);
-`verified 19 function(s)`.** Every spec closes — including
-`withdraw`'s balance-floor invariant, `transfer`'s conservation of
-funds, and `pay`'s two-leg specs. The rational-order goals still lean
-on the external `.antt` lemma decls (below), but since stage-E those
-proofs are *expressible from Python* (`unfolds=` + `tactics=term=`);
-the `specs/` project remains the cleaner packaging.
+**Verdict: `account.antt` 13 admitted / 1 rejected,
+`ledger.antt` 36 admitted / 1 rejected** — the two rejections
+(`transfer_spec`, `pay_spec`) are one upstream emission bug in the
+`with ℚ_algebra` callee-requires feed (below), not missing lemmas.
+**All manual proof scaffolding is retired**: no `@pa.lemma(proof=…)`,
+no `tactics=`, and `banking/specs/` is deleted — stage F's rational
+channel closes every `rle`/`≡`-on-ℚ goal directly from the requires
+feed.
 
 ## What verifies end-to-end
 
 | decl | what it proves |
 |---|---|
 | `open_account` | all four ensures refl-level |
-| `deposit` | balance `+ amount`; `solvent` via `rat_add_nonneg` |
-| `withdraw` | balance `− amount`; `solvent` via `rat_sub_nonneg` |
+| `deposit` | balance `+ amount`; `solvent` — the ℚ-channel `lin` derives `𝟘 ≤ a+b` from the `𝟘 ≤ b`, `𝟘 ≤ a` requires feed |
+| `withdraw` | balance `− amount`; `solvent` — `lin` derives `𝟘 ≤ b−a` from `a ≤ b` |
 | `try_withdraw` | `Option` contract (`is_none ∨ result ≡ some …`) — `raise → none` |
-| `transfer` | composes `withdraw`+`deposit` specs; per-leg balances, currencies, `solvent` on both legs, **conservation** `r0.b + r1.b ≡ s.b + d.b` via `rat_move_cons` |
-| `total_funds`, `count` | refl-level `≡` |
-| `scale` | `len` preserved under a pointwise `t * factor` map — `E_length` induction applied via `tactics=` |
-| `deposits_only` | filter body verifies; `all(t ≥ 0)` requires (E4) |
-| `net_flow` | **`Fraction` accumulator over `for t in txns`** — sort-generic folds; verifies trivially, the Σ-spec stays unstatable (below) |
-| `pay` | cross-module call sites: withdraw `amount + fee`, deposit `amount`; both legs `solvent` via the same `rat_*` decls — and the `𝟘 ≤ amount+fee` callee requires now closes inside the `rq` cascade (lemma entries), no caller boilerplate |
-| `share` | `total / parts` — total division, warning documented |
+| `total_funds`, `count` | refl-level `≡` / closed-form `int` delta |
+| `scale` | `len` preserved under a pointwise `t * factor` map — the spec's let-script now instantiates `scale_t_length`'s `∀x. len d ≡ 𝟙` premise itself (`λ _a. grind (linear, lengths)`); the `tactics=` application this needed is retired |
+| `deposits_only` | `len result ≤ len txns` — verifies via `deposits_only_t_lenle`, a generated spine induction the earlier subset didn't emit |
+| `net_flow` | **`result ≡ pa.sum txns`** — `Fraction` accumulator over `for t in txns`; `pa.sum` (stage G) names the aggregate and the generated `net_flow_total_fold_char` fold characterization closes it |
+| `post_all` | `result.balance ≡ acc.balance + pa.sum txns` — verified in the sum-from-`0` body shape (see below) |
+| `transfer` | body composes `withdraw`+`deposit`; `transfer_spec` **rejected** at a callee-requires `rq` step — the bug below |
+| `pay` | cross-module call sites; `pay_spec` **rejected** — same bug |
 
-## The headline finding: `rle` goals are cascade-invisible
+## Retired scaffolding (what stage F/G replaced)
 
-`solvent a` is `a.balance ≥ 0` — an `rle` prop (`◌≤◌` on ℚ). None of
-the default tactics can *construct* one:
+Pre-stage-F, every `rle` goal needed a hand-proved `.antt` lemma
+registered through `@pa.lemma(proof="specs/src/rat.antt#…")` —
+three decls carried all the rational work:
 
-- **`omega` refuses the whole goal** — any goal containing a ℚ `≡` or
-  `rle` conjunct is "a path with ends in ℚ, not between native
-  numbers"; it reads `rle` *hypotheses* not at all.
-- **`grind` can't instantiate** `add_mono`/`≤_trans` — the witness
-  (`neg a`) must be invented; `search` can't split `×` goals either.
-- **`tactics=` only replaces the final `first_of` list** — which
-  admits tactic calls only, so a raw `subst`-chain term needs
-  `pa.tactics(term=…)` (stage-E addition). The matching `unfolds=`
-  channel (`pa.unfolds("native.Rat.computes")`) extends the spec's
-  `unfolding` line, letting `≡`-congruence propagate into the
-  `≤`-prop under `computes` — the two together make the `rat_*`
-  proofs below expressible inline, without a `specs/` project.
+- `rat_sub_nonneg` (`a ≤ b → 𝟘 ≤ b − a`) — now a `lin` consequence
+  of the requires feed in `withdraw`'s spec.
+- `rat_add_nonneg` (`𝟘 ≤ a → 𝟘 ≤ b → 𝟘 ≤ a+b`) — same, in `deposit`.
+- `rat_move_cons` (`(s−a)+(d+a) ≡ s+d`) — now a `to_≡ (lin …)`
+  conjunct proof inside `transfer`'s ensures.
 
-Consequence: the `rle`-reasoning kernels were hand-proved in
-`banking/specs/src/rat.antt` and registered through
-`@pa.lemma(proof="specs/src/rat.antt#…")` — the *designed* escape
-hatch, since `proof=` decls join every generated proof's tactic list
-as always-on entries. Three lemmas carry all the rational work:
+Also retired:
 
-- `rat_sub_nonneg : a ≤ b → of_int 𝟘 ≤ b − a` — one `subst` through
-  `add-neg` over `add_mono`.
-- `rat_add_nonneg : 𝟘 ≤ a → 𝟘 ≤ b → 𝟘 ≤ a + b` — `≤_trans` + `subst`.
-- `rat_move_cons : (s − a) + (d + a) ≡ s + d` — an `add_assoc`/
-  `add_comm`/`add-neg`/`add-zero` chain with `ap` congruence steps.
+- `pay`'s caller boilerplate `v.amount + v.fee >= 0`: the generated
+  `rq` `with`-term derives `𝟘 ≤ a+f` from the fed `𝟘 ≤ a` / `𝟘 ≤ f`
+  hypotheses by `lin`.
+- `scale`'s `tactics=` override applying `scale_t_length` by hand —
+  the generated let-script does it.
+- `banking/specs/` (the whole `rat.antt` side-project) — deleted;
+  nothing references it.
 
-Two tricks make the consumer side zero-effort:
+## `pa.sum` — aggregates are now nameable
 
-1. **Codomains are spelled `of_int 𝟘`** — the *generated* spelling of
-   `Fraction(0)`/`≥ 0` — so lemma instances match `solvent`-goals
-   textually; no unfolding needed at the use site.
-2. **`unfolding computes`** on each lemma — the proofs need `of_int`,
-   `◌//◌`, `fraction`, `up`, `down`, `of_nat` *all* unfolded to
-   reconcile the two zero spellings. Stage-E's `unfolds=` carries this
-   into generated `unfolding` lines, so the same shape works as an
-   inline `pa.tactics(term=…)` proof.
+`net_flow`'s spec `result ≡ pa.sum txns` is the headline: `pa.sum`
+maps a `list[Fraction]` to `foldl radd 𝟘 xs`, and the backend emits a
+`*_fold_char` characterization equating the loop's `foldl` shadow to
+`pa.sum txns` — the goal closes by congruence.
 
-### `specs/` setup quirk (resolved upstream)
+`post_all` verifies in the *sum-from-`0`* shape: the body computes
+`net = Σtxns` then returns `Account(acc.balance + net, …)`, so the
+`pa.sum` identity applies verbatim. The alternative seeded-fold shape
 
-`examples/specs/` and `poc/specs/` mount `"std": "lib"` relative to a
-generated project that has no `lib` dir. Stage-E's
-`_ensure_lib_mounts` auto-symlinks a missing relative mount into the
-AnTT home, and mounts unify across the project graph anyway — the
-relative `lib` symlink `banking/specs/` ships is harmless now rather
-than load-bearing.
+```python
+bal = acc.balance
+for t in txns:
+    bal += t
+return Account(bal, acc.currency, acc.frozen)
+```
 
-## Features that carried the load
+keeps its goal off the `pa.sum` channel — the accumulator is an
+`lfold` shadow and closing the spec needs the seed-shift lemma
+`foldl step bal xs ≡ bal ⊕ foldl step 0 xs`, which nothing emits.
+Documented gap, not patched: the committed body is the honest
+working form.
 
-- **Records (E7)**: `Account` as a nominal `record`; field projections
-  and `record {…}` literals make `solvent`/`currency` clauses trivial.
-- **Cross-module (E8)**: `ledger.pay`'s call sites generate `rq`
-  let-subgoals for `withdraw`/`deposit` requires and consume their
-  `en` facts — the composition is real, and callee specs fire across
-  the module boundary.
-- **`proof=` lemmas (E3)**: the only way `rle` goals close — the
-  external channel isn't optional here, it's the whole story.
-- **`tactics=`**: `scale`'s `len`-preservation proof applies the
-  generated `scale_t_length` fold induction with a `(λ x. refl)`
-  argument — the shadow-`E` names *are* nameable from `tactics=` text.
+## Upstream bug found — ▸-feed reification in `with ℚ_algebra` `rq`-lets
 
-## Semantic-delta warnings fired (E14)
+`transfer_spec` and `pay_spec` fail with the same `TypeMismatch`:
 
-- `str` as `List ℤ` — `account.py:27` (field), `:95` (param). The
-  `currency` field is contract-compareable only.
-- `raise → none` — `account.py:161,163` (`try_withdraw`): both failure
-  branches collapse to `none`; the model can't distinguish "frozen"
-  from "insufficient funds".
-- Fraction `/` total — `ledger.py:122` (`share`): `x / 0` computes
-  junk `𝟘`; a `parts != 0` requires would suppress it.
+```
+TypeMismatch: in `transfer_spec`: expected type `Holds {?ℓ7}
+(?4 src dst amount h h1 h2 h3 h4 h5 ρ e0 q0 q1 q2 q3) …`
+```
 
-## Load-bearing boilerplate (retired)
+Mechanism (emitted `account.antt`): each callee-requires clause is
+discharged by a `with`-term, e.g. `transfer`'s first `rq`:
 
-`pay` used to carry `v.amount + v.fee >= 0` beside `v.amount >= 0`,
-`v.fee >= 0` — the `rq` let-subgoals at call sites ran a fixed default
-cascade that couldn't derive `𝟘 ≤ a + f`. `rq` subgoals now list the
-module's lemma entries, so `add_nonneg` closes it inside the cascade
-and the redundant clause is deleted.
+```
+let rq1 : solvent src =
+  with ℚ_algebra [ (src).balance ] λ ρ e0.
+    h3 ▸ h2 ▸ h1 ▸ h ▸ rw (e0)
+      (simp (reify, …) λ q0 q1 q2 q3. lin (q0 & q1 & q2 & q3) …)
+```
 
-## Ensures must match the body syntactically
+The `with` list reifies only the clause's own atoms
+(`src.balance`), but the ▸-feed pushes *every* requires hypothesis —
+including `h3 : amount ≤ src.balance`, which mixes the listed atom
+`src.balance` with the unlisted `amount`. `simp(reify …)` maps
+`amount` to a `Poly.var` index that `ρ` (the one-atom `with`
+environment) doesn't cover, so the resulting `q`-conjunct can't type
+as a `Holds` — `lin (q0 & q1 & q2 & q3)` is a `TypeMismatch`.
 
-`pay` first stated `result[0].balance == src.balance - amount - fee`;
-rejected. Restated `src.balance - (amount + fee)` — the body's
-`withdraw(src, amount + fee)` instantiates the callee's ensures at
-`s.b − (a+f)`, and `≡`-congruence needs the identical term shape.
-Commutative/associative reshuffling is *not* free.
+Minimal repro (`/tmp/qrepro`-shaped):
+
+```python
+# core.py
+@dataclass(frozen=True)
+class Box:
+    amount: Fraction
+
+@pa.contract(
+    requires=(v.a >= 0, v.a <= v.b.amount),
+    ensures=v.result.amount == v.b.amount - v.a,
+)
+def take(b: Box, a: Fraction) -> Box:
+    return Box(b.amount - a)
+
+# user.py — caller requires BOTH clauses too, then calls take
+@pa.contract(
+    requires=(v.a >= 0, v.a <= v.b.amount),
+    ensures=v.result.amount == v.b.amount - v.a,
+)
+def use_take(b: Box, a: Fraction) -> Box:
+    return take(b, a)
+```
+
+`use_take_spec` fails with the `TypeMismatch`. Bisected: a single
+`rle` clause, or two clauses over independent atoms, both pass — the
+trigger is a fed hypothesis whose atoms straddle the `with` list.
+Upstream `pytest tests/` is fully green at `34c8026`, so this is an
+untested configuration, not a known failure.
 
 ## Inexpressible (kept as comments in `ledger.py`)
 
-- **`post_all`'s spec — Σ over a `list[Fraction]`**: `net_flow` itself
-  now computes (sort-generic folds), and `post_all` would lower the
-  same way — but "statement sum equals final balance" still can't be
-  *stated*: the loop total is an unnamed generated shadow `E`, and no
-  `Σ`/`sum` prim exists to name from contract position.
 - **`frozen_count` — conditional `int` delta**: `if` inside a
-  `for x in xs` may only guard appends, not integer increments.
+  `for x in xs` may only guard `append`s — frontend rejection,
+  unchanged.
+- **`deposits_only`'s per-element spec**: `∀ i. result[i] ≥ 0` —
+  a pointwise fact about the shadow fold that nothing names.
+  `len result ≤ len txns` (above) is the statable part and verifies.
+- **`post_all`'s seeded-fold shape**: needs the `foldl` seed-shift
+  lemma (above).
 
-## Concrete gaps (status after stage-E)
+## Semantic-delta warnings fired (E14)
 
-Landed:
+- `str` as `List ℤ` — `currency` is contract-comparable only.
+- `raise → none` — `try_withdraw`: "frozen" vs "insufficient funds"
+  collapse to one `none`.
+- Fraction `/` total — `share`: `x / 0` computes junk `𝟘`; a
+  `parts != 0` requires would suppress it.
 
-- ~~2. `unfolding` extension from Python~~ — `unfolds=`/`pa.unfolds`
-  plus `pa.tactics(term=…)` for raw proof terms; `subst`/`ap`/`∙` and
-  the `rat_*` lemma names are importable from tactic/term text.
-- ~~3. Rational accumulator sorts in `for x in xs`~~ — sort-generic
-  folds landed (stage-C); `net_flow` computes live above. What remains
-  is the *spec* side: no `Σ`/shadow-`E` name from contract position.
-- ~~4. Callee-requires normalization~~ — `rq` subgoals list lemma
-  entries; `pay`'s `a + f ≥ 0` boilerplate is deleted.
-- ~~6. `examples/specs`/`poc/specs` mount fix~~ — `_ensure_lib_mounts`
-  auto-repairs missing relative mounts; graph-wide mount unification
-  made it benign anyway.
+## Ensures must match the body syntactically
 
-Still open (follow-up plans in pyantt `.plans/`):
+Still true: `pay` states `src.balance - (amount + fee)` because the
+body's `withdraw(src, amount + fee)` instantiates the callee's
+ensures at `s.b − (a+f)` — commutative/associative reshuffling
+(`s.b − a − f`) is not free.
 
-1. **`rle` reasoning in the cascade** — a `rat`-aware `omega`
-   (`≤_prop`/`≡` on ℚ to LIA over numerator·denominator) or
-   `grind`-visible `add_mono`/`≤_trans` instances would retire the
-   entire external-lib workaround for linear rational goals.
-5. **`ensures` up-to-congruence checking** — β/ι-normalize both sides
-   before the `≡`-congruence test; would make
-   `s.b − a − f ≡ s.b − (a+f)` free.
-7. **Naming fold results in contracts** — a `sum`-prim or shadow-`E`
-   binding so `result ≡ acc.balance + Σtxns` is statable.
+## Concrete gaps (status after stages A–G)
+
+Landed since the previous refresh:
+
+- ~~`unfolding`/`tactics` channels~~ (E) — now unused here.
+- ~~Rational accumulators in `for`~~ (C) — `net_flow`/`post_all`.
+- ~~`rle` reasoning in the cascade~~ (F) — the whole `specs/`
+  workaround is deleted.
+- ~~Naming fold results in contracts~~ (G) — `pa.sum`.
+- ~~Callee-requires boilerplate~~ — `rq` `with`-terms derive
+  `𝟘 ≤ a+f` inline.
+
+Still open:
+
+1. **▸-feed reification over mixed-atom hypotheses** — the
+   `transfer_spec`/`pay_spec` blocker above; the `with` environment
+   should either cover every fed atom or the feed should filter to
+   clauses it can reify.
+2. **Seed-shift for `lfold` shadows** —
+   `foldl step bal xs ≡ bal ⊕ foldl step 0 xs` would close the
+   natural `post_all` shape.
+3. **`ensures` up-to-congruence** — β/ι-normalize before the
+   `≡`-congruence test so `s.b − a − f ≡ s.b − (a+f)` is free.
+4. **Conditional `int` deltas in `for x in xs`** — `frozen_count`.
+5. **Pointwise facts about shadow folds** — `∀ i. result[i] ≥ 0` for
+   filtered outputs.
 
 ## Reproduce
 
 ```sh
 uv run pyantt check banking/
-# banking/specs/src/rat.antt: 3 decls admitted
-# src/account.antt: 16 decls, src/ledger.antt: 30 decls — all admitted
-# verified 19 function(s)
+# src/account.antt: 13 admitted, 1 rejected (transfer_spec)
+# src/ledger.antt: 36 admitted, 1 rejected (pay_spec)
+# both rejections are the ▸-feed TypeMismatch above
 
-# manual-proof iteration (re-emit wipes src/*.antt):
+# manual-proof / inspection iteration (re-emit wipes src/*.antt):
 uv run pyantt emit banking/ -o /tmp/bank-out
-# hand-edit /tmp/bank-out/src/*.antt, then:
 uv run pyantt check --project /tmp/bank-out
 ```
+
+Dependency note: `pyproject.toml` points the path dep at
+`../pyantt-stable-ff`, a detached worktree of pyantt pinned at
+`34c8026` (the canonical `../pyantt-stable` snapshot couldn't be
+fast-forwarded on this machine). Any pyantt checkout at ≥ `34c8026`
+with stages A–G merged reproduces these verdicts.

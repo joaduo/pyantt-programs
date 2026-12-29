@@ -125,8 +125,7 @@ wheels = [
 
 [[package]]
 name = "pyantt"
-version = "0.1.0"
-source = { editable = "../pyantt-stable" }
+source = { editable = "../pyantt-stable-ff" }
 dependencies = [
     { name = "typer", version = "0.29.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "typer", version = "0.30.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -152,7 +151,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pyantt", editable = "../pyantt-stable" }]
+requires-dist = [{ name = "pyantt", editable = "../pyantt-stable-ff" }]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8.0.0" }]

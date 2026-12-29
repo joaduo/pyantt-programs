@@ -2,17 +2,14 @@
 
 Everything here consumes `account.py` across the module boundary:
 the `Account` record type, the `solvent`/`same_currency` spec
-abbreviations, the `withdraw`/`deposit` contract functions whose
-requires are discharged cross-module at each call site, and the same
-`banking/specs/` lemma decls (lemma entries are per-module, so the
-`@pa.lemma`s are re-declared here pointing at the same proofs).
+abbreviations, and the `withdraw`/`deposit` contract functions whose
+requires are discharged cross-module at each call site. No manual
+proofs: stage F's ℚ channel closes every `rle` goal, and `pa.sum`
+(stage G) names the `for`-fold aggregates — `net_flow`'s
+`result ≡ pa.sum txns` is the headline.
 
-`for x in xs` accumulators are now sort-generic — `net_flow` sums a
-`list[Fraction]` below. The headline inexpressibility that remains is
-the *spec* side: the plan's "statement sum equals final balance"
-property is unstatable because the loop's total is a generated shadow
-`E` with no nameable `Σ` from contract position (no `sum`/`∏` prim
-either). See `docs/poc-banking.md`.
+See `docs/poc-banking.md` for the residual gaps (`post_all`'s
+seed-shift lemma) and the upstream ▸-feed bug blocking `pay_spec`.
 """
 
 from fractions import Fraction
@@ -21,18 +18,6 @@ import pyantt as pa
 from account import Account, deposit, same_currency, solvent, withdraw
 
 v = pa.var
-
-
-@pa.lemma(proof="specs/src/rat.antt#rat_sub_nonneg")
-def sub_nonneg(a: Fraction, b: Fraction):
-    """`a ≤ b → 𝟘 ≤ b − a` — same external proof as account.sub_nonneg."""
-    return v.b - v.a >= 0
-
-
-@pa.lemma(proof="specs/src/rat.antt#rat_add_nonneg")
-def add_nonneg(a: Fraction, b: Fraction):
-    """`𝟘 ≤ a → 𝟘 ≤ b → 𝟘 ≤ a + b` — same proof as account.add_nonneg."""
-    return v.a + v.b >= 0
 
 
 @pa.contract(ensures=v.result == v.a.balance + v.b.balance)
@@ -52,46 +37,40 @@ def count(txns: list[Fraction]) -> int:
 
 @pa.contract(
     ensures=pa.len(v.result) == pa.len(v.txns),
-    tactics=pa.tactics(
-        "omega (linear, lengths, ap length en1, "
-        "scale_t_length txns factor (λ x. refl))",
-        "grind (linear, lengths, elements, ap length en1, "
-        "scale_t_length txns factor (λ x. refl))",
-    ),
 )
 def scale(txns: list[Fraction], factor: Fraction) -> list[Fraction]:
     """Scale every transaction by `factor` — a shadow-`E` map.
 
-    `len` preservation needs the generated `E_length` induction, applied
-    via `tactics=` (its `∀x. len d ≡ 𝟙` premise is `refl`: each delta
-    `[t * factor]` is a singleton).
+    `len` preservation applies the generated `scale_t_length` fold
+    induction — the spec's let-script now instantiates its
+    `∀x. len d ≡ 𝟙` premise itself (`λ _a. grind (linear, lengths)`);
+    the `tactics=` application this used to need is retired.
     """
     return [t * factor for t in txns]
 
 
 @pa.contract(
     requires=all(v.t >= 0 for v.t in v.txns),
-    ensures=True,
+    ensures=pa.len(v.result) <= pa.len(v.txns),
 )
 def deposits_only(txns: list[Fraction]) -> list[Fraction]:
     """Keep non-negative transactions — `if`-guarded append filter.
 
-    The `all(...)` requires is statable (bounded quantification, E4) but
-    nothing interesting about `result` is provable: `len ≤ len xs` would
-    need a `len (ite …) ≤ 𝟙` variant of `E_length` that isn't generated,
-    and per-element `∀ i. result[i] ≥ 0` is a pointwise shadow fact.
+    `len result ≤ len txns` closes via `deposits_only_t_lenle`, a
+    generated spine induction the earlier subset didn't emit. Still
+    unstatable: per-element `∀ i. result[i] ≥ 0` — a pointwise fact
+    about the shadow fold that nothing names.
     """
     return [t for t in txns if t >= 0]
 
 
-@pa.contract(ensures=True)
+@pa.contract(ensures=v.result == pa.sum(v.txns))
 def net_flow(txns: list[Fraction]) -> Fraction:
     """Sum a transaction list — `Fraction` accumulator over `for`.
 
-    Verifies trivially (`ensures=True`); what stays unstatable is the
-    interesting property — `result ≡ acc.balance + Σ txns` — because
-    the shadow `E` (the fold's own spec) can't be named from contract
-    position and there is no `Σ` prim.
+    `pa.sum` (stage G) names the fold's aggregate from contract
+    position: the generated `lfold` characterization equates the
+    accumulator's `foldl` to `pa.sum txns`.
     """
     total = Fraction(0)
     for t in txns:
@@ -122,13 +101,15 @@ def pay(
     """Ledger-level payment: withdraw `amount + fee`, deposit `amount`.
 
     `withdraw`'s `amount' ≥ 0` requires, instantiated at `amount + fee`,
-    is discharged by the callee-requires cascade itself: `rq` subgoals
-    carry the module's lemma entries, so `add_nonneg` closes
-    `𝟘 ≤ a` ∧ `𝟘 ≤ f` ⊢ `𝟘 ≤ a+f` — no `v.amount + v.fee >= 0`
-    boilerplate clause needed on the caller.
+    is discharged inside the generated `rq` `with`-term — `lin` derives
+    `𝟘 ≤ a+f` from the fed `𝟘 ≤ a` / `𝟘 ≤ f` hypotheses; no caller
+    boilerplate and no lemma entries.
 
-    `solvent` on the legs comes from the module-local `rat_*` lemma
-    entries — same external decls account.py registers.
+    BLOCKED upstream (same as `transfer_spec`): a ▸-fed requires
+    hypothesis mixing a `with`-listed atom with unlisted ones
+    (`amount + fee ≤ src.balance` in `solvent src`'s rq goal) fails to
+    reify into a `Holds` conjunct — TypeMismatch in the emitted
+    `lin (q0 & …)`. See docs/poc-banking.md.
     """
     return withdraw(src, amount + fee), deposit(dst, amount)
 
@@ -144,20 +125,29 @@ def share(total: Fraction, parts: Fraction) -> Fraction:
     return total / parts
 
 
+@pa.contract(
+    ensures=v.result.balance == v.acc.balance + pa.sum(v.txns),
+)
+def post_all(acc: Account, txns: list[Fraction]) -> Account:
+    """Post every transaction to `acc` — final balance is `balance + Σtxns`.
+
+    The honest spec verifies because the body sums from `0` and adds
+    `acc.balance` afterwards: `pa.sum` *is* `foldl … (of_int 𝟘)`, so
+    the `en` facts close the goal by congruence. The alternative shape
+    `bal = acc.balance; for t: bal += t` (seed folded in) stays open —
+    it needs `foldl step bal xs ≡ bal ⊕ foldl step 0 xs`, a seed-shift
+    lemma for the generated fold shadow that nothing emits.
+    """
+    net = Fraction(0)
+    for t in txns:
+        net += t
+    return Account(acc.balance + net, acc.currency, acc.frozen)
+
+
 # ---------------------------------------------------------------------
 # INEXPRESSIBLE (kept as documentation, not code)
 # ---------------------------------------------------------------------
 #
-#   def post_all(acc: Account, txns: list[Fraction]) -> Account:
-#       bal = acc.balance
-#       for t in txns:
-#           bal += t
-#       return Account(bal, acc.currency, acc.frozen)
-#
-#   lowers now (the fold is sort-generic) — but the plan's "statement
-#   sum equals final balance" spec still can't be stated: the loop's
-#   total is an unnamed generated shadow `E`, so `result.balance ≡
-#   acc.balance + Σtxns` has no `Σ` to name from contract position.
 #
 #   def frozen_count(accs: list[Account]) -> int:
 #       n = 0

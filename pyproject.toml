@@ -8,7 +8,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-pyantt = { path = "../pyantt-stable", editable = true }
+pyantt = { path = "../pyantt-stable-ff", editable = true }
 
 [dependency-groups]
 dev = [
