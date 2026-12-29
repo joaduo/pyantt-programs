@@ -21,3 +21,7 @@ __pycache__/
 
 # Node
 node_modules/
+
+# Machine-local bundled-antt-lib symlink (pyantt's _ensure_lib_mounts
+# creates it when auth_specs mounts "std"/"native" by relative path).
+auth/auth_specs/lib
