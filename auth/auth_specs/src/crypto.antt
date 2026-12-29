@@ -1,0 +1,64 @@
+-- Hand-written spec library for auth/wrappers.py, referenced through
+-- pa.antt("auth_specs/src/crypto.antt", "<decl>")(args…). These decls
+-- are the *trusted specification surface* of the auth demo's crypto
+-- wrappers: they say what the wrappers are claimed to do, and nothing
+-- anywhere proves the claim (`hash_password`'s `?trusted_hash_password`
+-- hole in the generated project, `hash_of`'s/`minted`'s `?`s and the
+-- `*_hyp` hypothesis holes here) — `pyantt check --allow-holes` admits
+-- them by signature. A wrong spec would let every caller verify anyway;
+-- that is the point of the pattern (docs/subset.md, "Trusted
+-- wrappers"). This is a protocol demo, not real security.
+--
+-- Proposition decls must be `unfoldable pub` so the generated specs'
+-- `unfolding` lines can open them for the tactics. Their names must
+-- not collide with a caller's generated `<fn>_spec` theorem names.
+from native.Int use ℤ
+from std.List use List
+from std.Path use ◌≡◌
+
+-- The password hash of `pw`, as the (unverifiable) crypto core would
+-- compute it: an uninterpreted oracle, expressed as a hole. Nothing
+-- computes here — the trusted wrapper is assumed to return exactly
+-- this value.
+pub hash_of : List ℤ → ℤ
+hash_of pw = ?
+
+-- The token the RNG would mint at instant `now`: an uninterpreted
+-- oracle, expressed as a hole. `issue_session` is assumed to put
+-- exactly this value in the session record.
+pub minted : ℤ → ℤ
+minted now = ?
+
+-- `hash_password`'s contract: the result is the oracle's hash.
+unfoldable pub hash_ok : List ℤ → ℤ → Type 0
+hash_ok pw h = (h ≡ hash_of pw)
+
+-- `mint_token`'s contract: the result is the oracle's token.
+unfoldable pub token_ok : ℤ → ℤ → Type 0
+token_ok now t = (t ≡ minted now)
+
+-- The candidate's hash does *not* match the stored hash — the miss
+-- side of `login`'s spec, kept as a named prop so callers' `⊎`
+-- clauses stay shallow (`¬` unfolds inline; `hash_ok`/`hash_bad`
+-- exhaust the cases for `grind`).
+unfoldable pub hash_bad : List ℤ → ℤ → Type 0
+hash_bad pw h = ¬ (h ≡ hash_of pw)
+
+-- Trusted hypotheses, stated and *never proven* — the holes stand in
+-- for properties real crypto is believed to have. Nothing in the
+-- verified protocol applies them; they exist to show where a stronger
+-- spec surface would hang its assumptions. `pyantt check --goals`
+-- prints them.
+
+-- Collision-resistance as a hypothesis: equal hashes come from equal
+-- passwords. For a real hash this is false in principle (pigeons
+-- collide) and computationally unreachable in practice — either way it
+-- is a belief, not a theorem.
+pub hash_injective_hyp : (a : List ℤ) → (b : List ℤ) → (hash_of a ≡ hash_of b) → (a ≡ b)
+hash_injective_hyp a b h = ?
+
+-- Freshness as a hypothesis: two equal tokens were minted at the same
+-- instant. Real token minting samples a distribution; here `minted` is
+-- a function of `now`, so this reads as "the mint never repeats".
+pub minted_fresh_hyp : (a : ℤ) → (b : ℤ) → (minted a ≡ minted b) → (a ≡ b)
+minted_fresh_hyp a b h = ?

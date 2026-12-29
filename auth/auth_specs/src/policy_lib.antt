@@ -1,0 +1,52 @@
+-- Hand-written spec library for auth/policy.py — the pure vocabulary
+-- the password-policy specs are written in. Unlike crypto.antt these
+-- decls *compute*: `range_count` is defined through the same `foldr`
+-- step the frontend's `for x in xs` lowering generates
+-- (`count_in_range_n`/`count_in_range_n_fold` in the generated module),
+-- so a caller's `≡ foldr` fold characterization connects to it —
+-- `unfoldable` lets the caller's spec name it on an `unfolding` line.
+-- Nothing here is trusted: every decl is a real definition.
+from native.Int use ℤ, ◌≤◌, ◌+◌, ◌-◌, 𝟘, 𝟙, of_nat, leb
+from native.List use length
+from std.Bool use Bool, cond, ◌&&◌
+from std.List use List, foldr
+from std.Path use ◌≡◌
+
+-- Is `ch` a code point in `[lo, hi]`? The exact Bool term the
+-- frontend's `lo <= ch <= hi` chained comparison emits inside the
+-- fold's `cond`.
+unfoldable pub in_range : ℤ → ℤ → ℤ → Bool
+in_range lo hi ch = (leb lo ch && leb ch hi)
+
+-- Code points of `xs` lying in `[lo, hi]` — the `foldr` step is the
+-- one `count_in_range`'s `for`-loop lowering emits, so the generated
+-- `count_in_range_n_fold` characterization equates them by `refl`.
+unfoldable pub range_count : List ℤ → ℤ → ℤ → ℤ
+range_count xs lo hi = foldr (λ ch a. cond (in_range lo hi ch) (𝟙) (𝟘) + a) 𝟘 xs
+
+-- `count_in_range`'s contract: `n` is the range count of `pw`.
+unfoldable pub range_count_of : List ℤ → ℤ → ℤ → ℤ → Type 0
+range_count_of xs lo hi n = (n ≡ range_count xs lo hi)
+
+-- `pw` contains at least one code point in `[lo, hi]`.
+unfoldable pub has_range : List ℤ → ℤ → ℤ → Type 0
+has_range xs lo hi = (𝟙 ≤ range_count xs lo hi)
+
+-- `pw` contains no code point in `[lo, hi]`.
+unfoldable pub no_range : List ℤ → ℤ → ℤ → Type 0
+no_range xs lo hi = (range_count xs lo hi ≡ 𝟘)
+
+-- "Symbol" code points — everything outside the three class ranges
+-- (digits 48-57, upper 65-90, lower 97-122). Punctuation, spaces and
+-- controls all count; the classes are disjoint so the sum never
+-- exceeds the length.
+unfoldable pub symbol_count : List ℤ → ℤ
+symbol_count xs = (of_nat (length xs)) - (range_count xs (of_nat 48) (of_nat 57)) - (range_count xs (of_nat 65) (of_nat 90)) - (range_count xs (of_nat 97) (of_nat 122))
+
+-- `pw` contains at least one symbol code point.
+unfoldable pub has_symbol : List ℤ → Type 0
+has_symbol xs = (𝟙 ≤ symbol_count xs)
+
+-- `pw` contains no symbol code points.
+unfoldable pub no_symbol : List ℤ → Type 0
+no_symbol xs = (symbol_count xs ≡ 𝟘)
