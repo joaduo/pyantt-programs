@@ -1,0 +1,9 @@
+{
+  "name": "specs",
+  "src": "src",
+  "mounts": {
+    "std": "lib",
+    "native": "lib/native"
+  },
+  "native-extensions": ["nat"]
+}
