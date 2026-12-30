@@ -202,8 +202,8 @@ uv run pyantt emit banking/ -o /tmp/bank-out
 uv run pyantt check --project /tmp/bank-out
 ```
 
-Dependency note: `pyproject.toml` points the path dep at
-`../pyantt-stable-ff`, a detached worktree of pyantt pinned at
-`34c8026` (the canonical `../pyantt-stable` snapshot couldn't be
-fast-forwarded on this machine). Any pyantt checkout at ≥ `34c8026`
-with stages A–G merged reproduces these verdicts.
+Dependency note: `pyproject.toml` installs `pyantt` from the public
+repo `github.com/joaduo/pyantt`, pinned at `34c8026` (post-stages-A–G)
+— the commit these verdicts were produced at. Any pyantt checkout at
+≥ `34c8026` with stages A–G merged reproduces them; for local pyantt
+development, switch the `[tool.uv.sources]` entry to a path dep.

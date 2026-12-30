@@ -8,7 +8,10 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-pyantt = { path = "../pyantt-stable-ff", editable = true }
+# Pinned to the commit the PoC verdicts in docs/ were produced at
+# (post-stages-A–G). For local pyantt development, point this back at
+# a checkout, e.g. { path = "../pyantt", editable = true }.
+pyantt = { git = "https://github.com/joaduo/pyantt.git", rev = "34c80265509afdf664ad3c5e9319be540baa01c5" }
 
 [dependency-groups]
 dev = [
