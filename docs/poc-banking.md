@@ -4,18 +4,18 @@ Companion to `banking/` — a two-module package exercising
 `Fraction` (`native.Rat`, E12), frozen-dataclass records (E7),
 cross-module contracts (E8), bounded quantifiers (E4), fold
 aggregates via `pa.sum` (stage G), and semantic-delta warnings
-(E14). Verified with `uv run pyantt check banking/`; pyantt is the
-editable path dep and the verdicts below were produced at pyantt
-commit `34c8026` (post-stages-A–G).
+(E14). Verified with `uv run pyantt check banking/` on **pyantt
+0.3.1** (PyPI).
 
-**Verdict: `account.antt` 13 admitted / 1 rejected,
-`ledger.antt` 36 admitted / 1 rejected** — the two rejections
-(`transfer_spec`, `pay_spec`) are one upstream emission bug in the
-`with ℚ_algebra` callee-requires feed (below), not missing lemmas.
-**All manual proof scaffolding is retired**: no `@pa.lemma(proof=…)`,
-no `tactics=`, and `banking/specs/` is deleted — stage F's rational
-channel closes every `rle`/`≡`-on-ℚ goal directly from the requires
-feed.
+**Verdict on 0.3.1: `account.antt` 14 admitted / 0 rejected,
+`ledger.antt` 37 admitted / 0 rejected — fully verified.** The
+`transfer_spec`/`pay_spec` rejections documented below were an
+upstream emission bug in the `with ℚ_algebra` callee-requires feed,
+**fixed between `34c8026` and `v0.3.1`** (the bug analysis is kept
+for the record). **All manual proof scaffolding is retired**: no
+`@pa.lemma(proof=…)`, no `tactics=`, and `banking/specs/` is
+deleted — stage F's rational channel closes every `rle`/`≡`-on-ℚ
+goal directly from the requires feed.
 
 ## What verifies end-to-end
 
@@ -30,8 +30,8 @@ feed.
 | `deposits_only` | `len result ≤ len txns` — verifies via `deposits_only_t_lenle`, a generated spine induction the earlier subset didn't emit |
 | `net_flow` | **`result ≡ pa.sum txns`** — `Fraction` accumulator over `for t in txns`; `pa.sum` (stage G) names the aggregate and the generated `net_flow_total_fold_char` fold characterization closes it |
 | `post_all` | `result.balance ≡ acc.balance + pa.sum txns` — verified in the sum-from-`0` body shape (see below) |
-| `transfer` | body composes `withdraw`+`deposit`; `transfer_spec` **rejected** at a callee-requires `rq` step — the bug below |
-| `pay` | cross-module call sites; `pay_spec` **rejected** — same bug |
+| `transfer` | body composes `withdraw`+`deposit`; `transfer_spec` verified on 0.3.1 (was rejected at `34c8026` — bug below, now fixed) |
+| `pay` | cross-module call sites; `pay_spec` verified on 0.3.1 — same fix |
 
 ## Retired scaffolding (what stage F/G replaced)
 
@@ -79,9 +79,13 @@ keeps its goal off the `pa.sum` channel — the accumulator is an
 Documented gap, not patched: the committed body is the honest
 working form.
 
-## Upstream bug found — ▸-feed reification in `with ℚ_algebra` `rq`-lets
+## Upstream bug — ▸-feed reification in `with ℚ_algebra` `rq`-lets (FIXED in 0.3.1)
 
-`transfer_spec` and `pay_spec` fail with the same `TypeMismatch`:
+> **Status:** reproduced at pyantt `34c8026`; `transfer_spec` and
+> `pay_spec` both verify on `v0.3.1`. Kept below as the analysis of
+> what the bug was.
+
+At `34c8026`, `transfer_spec` and `pay_spec` failed with the same `TypeMismatch`:
 
 ```
 TypeMismatch: in `transfer_spec`: expected type `Holds {?ℓ7}
@@ -176,10 +180,8 @@ Landed since the previous refresh:
 
 Still open:
 
-1. **▸-feed reification over mixed-atom hypotheses** — the
-   `transfer_spec`/`pay_spec` blocker above; the `with` environment
-   should either cover every fed atom or the feed should filter to
-   clauses it can reify.
+1. ~~**▸-feed reification over mixed-atom hypotheses**~~ — FIXED
+   between `34c8026` and `v0.3.1`; `transfer_spec`/`pay_spec` verify.
 2. **Seed-shift for `lfold` shadows** —
    `foldl step bal xs ≡ bal ⊕ foldl step 0 xs` would close the
    natural `post_all` shape.
@@ -193,17 +195,16 @@ Still open:
 
 ```sh
 uv run pyantt check banking/
-# src/account.antt: 13 admitted, 1 rejected (transfer_spec)
-# src/ledger.antt: 36 admitted, 1 rejected (pay_spec)
-# both rejections are the ▸-feed TypeMismatch above
+# src/account.antt: 14 admitted, 0 rejected
+# src/ledger.antt: 37 admitted, 0 rejected   (pyantt 0.3.1)
 
 # manual-proof / inspection iteration (re-emit wipes src/*.antt):
 uv run pyantt emit banking/ -o /tmp/bank-out
 uv run pyantt check --project /tmp/bank-out
 ```
 
-Dependency note: `pyproject.toml` installs `pyantt` from the public
-repo `github.com/joaduo/pyantt`, pinned at `34c8026` (post-stages-A–G)
-— the commit these verdicts were produced at. Any pyantt checkout at
-≥ `34c8026` with stages A–G merged reproduces them; for local pyantt
-development, switch the `[tool.uv.sources]` entry to a path dep.
+Dependency note: `pyproject.toml` requires `pyantt>=0.3.1` from
+PyPI — the first release with stages A–G *and* the ▸-feed fix, so
+all of `banking/` verifies. The bug analysis above was produced at
+`34c8026`; for local pyantt development, add a `[tool.uv.sources]`
+path dep pointing at a checkout.

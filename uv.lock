@@ -125,11 +125,15 @@ wheels = [
 
 [[package]]
 name = "pyantt"
-version = "0.1.0"
-source = { git = "https://github.com/joaduo/pyantt.git?rev=34c80265509afdf664ad3c5e9319be540baa01c5#34c80265509afdf664ad3c5e9319be540baa01c5" }
+version = "0.3.1"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "typer", version = "0.29.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "typer", version = "0.30.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ea/13/c08240f6c64eb5cff5158c06424be3126dcddacde0632770d5c91f06b266/pyantt-0.3.1.tar.gz", hash = "sha256:0fce827a724622865c2376ed6cddf1b8ba5b9e4e59527096045e4d35c8011ed6", size = 346111, upload-time = "2026-12-30T15:35:53.68Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6e/e5/c884595046abc930c86f3533c6eaddb76163fdead10cf72b69787926608b/pyantt-0.3.1-py3-none-any.whl", hash = "sha256:fea0a812a2e95906cad7b9743ed732d6c930ad90007369761d19d50759fc5c6c", size = 988342, upload-time = "2026-12-30T15:35:51.657Z" },
 ]
 
 [[package]]
@@ -146,7 +150,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pyantt", git = "https://github.com/joaduo/pyantt.git?rev=34c80265509afdf664ad3c5e9319be540baa01c5" }]
+requires-dist = [{ name = "pyantt", specifier = ">=0.3.1" }]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8.0.0" }]

@@ -2,10 +2,10 @@
 
 Companion to `examples/advanced/sorting.py`. Goal per the plan:
 insertion sort and merge sort with a machine-checked
-`sorted(result)` postcondition in the PyAnTT subset (pyantt is the
-editable path dep — verdicts below were produced at pyantt commit
-`34c8026`, post-stages-A–G; `uv run pyantt check
-examples/advanced/sorting.py`).
+`sorted(result)` postcondition in the PyAnTT subset (`uv run
+pyantt check examples/advanced/sorting.py`). Verdicts below were
+produced at pyantt commit `34c8026` (post-stages-A–G) and are
+unchanged on pyantt 0.3.1 (PyPI).
 
 **Verdict: `56 declarations admitted, 10 rejected`** — every sort the
 plan targeted now *expresses* (insertion sort in both fold and

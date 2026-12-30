@@ -8,9 +8,8 @@ only be *compared in contracts*, never in bodies) + a `frozen` flag.
 No manual proofs remain: stage F's rational channel (`with ℚ_algebra …
 lin`/`to_≡` terms) discharges every `rle`/`≡`-on-ℚ goal directly from
 the requires feed, so the `banking/specs/` hand-proved `rat_*` decls
-and their `@pa.lemma(proof=…)` registrations are retired. Findings —
-including the upstream bug that blocks `transfer_spec` — are documented
-in `docs/poc-banking.md`.
+and their `@pa.lemma(proof=…)` registrations are retired. Findings are
+documented in `docs/poc-banking.md`.
 """
 
 from dataclasses import dataclass
@@ -168,10 +167,9 @@ def transfer(
     generated `to_≡ (lin …)` conjunct proof discharges `(s − a) +
     (d + a) ≡ s + d` with no lemma.
 
-    BLOCKED upstream: `transfer_spec` is rejected — the callee-requires
-    `with` terms ▸-feed requires hypotheses whose atoms fall partly
-    outside the `with` list (`amount ≤ src.balance` mixes the goal atom
-    `src.balance` with unlisted `amount`); the half-reified `rle` can't
-    type inside `lin`'s `&`-conjunction. See docs/poc-banking.md.
+    Verified on pyantt 0.3.1 — at `34c8026` this spec was rejected by
+    an upstream ▸-feed reification bug in the callee-requires `with`
+    terms (mixed-atom hypotheses couldn't type inside `lin`'s
+    `&`-conjunction); fixed upstream since. See docs/poc-banking.md.
     """
     return withdraw(src, amount), deposit(dst, amount)

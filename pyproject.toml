@@ -4,14 +4,8 @@ version = "0.1.0"
 description = "Programs written in the PyAnTT-verified Python subset"
 requires-python = ">=3.10"
 dependencies = [
-    "pyantt",
+    "pyantt>=0.3.1",
 ]
-
-[tool.uv.sources]
-# Pinned to the commit the PoC verdicts in docs/ were produced at
-# (post-stages-A–G). For local pyantt development, point this back at
-# a checkout, e.g. { path = "../pyantt", editable = true }.
-pyantt = { git = "https://github.com/joaduo/pyantt.git", rev = "34c80265509afdf664ad3c5e9319be540baa01c5" }
 
 [dependency-groups]
 dev = [

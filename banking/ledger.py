@@ -9,7 +9,8 @@ proofs: stage F's ℚ channel closes every `rle` goal, and `pa.sum`
 `result ≡ pa.sum txns` is the headline.
 
 See `docs/poc-banking.md` for the residual gaps (`post_all`'s
-seed-shift lemma) and the upstream ▸-feed bug blocking `pay_spec`.
+seed-shift lemma) and the ▸-feed bug that used to block `pay_spec`
+(fixed upstream in pyantt 0.3.1).
 """
 
 from fractions import Fraction
@@ -105,11 +106,10 @@ def pay(
     `𝟘 ≤ a+f` from the fed `𝟘 ≤ a` / `𝟘 ≤ f` hypotheses; no caller
     boilerplate and no lemma entries.
 
-    BLOCKED upstream (same as `transfer_spec`): a ▸-fed requires
-    hypothesis mixing a `with`-listed atom with unlisted ones
-    (`amount + fee ≤ src.balance` in `solvent src`'s rq goal) fails to
-    reify into a `Holds` conjunct — TypeMismatch in the emitted
-    `lin (q0 & …)`. See docs/poc-banking.md.
+    Verified on pyantt 0.3.1 — at `34c8026` a ▸-fed requires
+    hypothesis mixing a `with`-listed atom with unlisted ones failed
+    to reify into a `Holds` conjunct (TypeMismatch in the emitted
+    `lin (q0 & …)`); fixed upstream since. See docs/poc-banking.md.
     """
     return withdraw(src, amount + fee), deposit(dst, amount)
 

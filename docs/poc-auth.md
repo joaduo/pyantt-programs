@@ -6,7 +6,8 @@ issue/validate) is verified, while the cryptographic core
 (`hash_password`, `mint_token`) is delegated to trusted `.antt` specs —
 the same pattern as pyantt's `examples/io_demo.py` + `examples/io_specs`
 (`docs/subset.md` "Trusted wrappers"). Verified with
-`uv run pyantt check auth/ --allow-holes` at pyantt commit `34c8026`.
+`uv run pyantt check auth/ --allow-holes` on pyantt 0.3.1 (PyPI);
+verdicts originally produced at commit `34c8026` and unchanged.
 
 **Verdict: `policy.antt` 11/0, `credentials.antt` 5/0,
 `sessions.antt` 7/0, `wrappers.antt` 2/0 — all 25 generated decls
